@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tổ hợp Khoáng sản & Tái chế Nhật Bản — Mô hình 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/controls/OrbitControls.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: linear-gradient(180deg, #334155 0%, #64748b 54%, #94a3b8 100%);
+      color: #e2e8f0;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.35);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      overflow: hidden;
+    }
+    .zone-pin {
+      position: absolute;
+      transform: translate(-50%, -115%);
+      pointer-events: auto;
+      cursor: pointer;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #f8fafc;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      box-shadow: 0 6px 16px rgba(2, 6, 23, 0.45);
+      white-space: nowrap;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .zone-pin:hover {
+      transform: translate(-50%, -124%) scale(1.05);
+      border-color: #38bdf8;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="labels-layer"></div>
+
+  <!-- Thanh tiêu đề & trạng thái -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="panel rounded-2xl px-4 py-2.5 pointer-events-auto">
+      <h1 class="text-sm sm:text-base font-extrabold text-white">Tổ hợp Khoáng sản & Tái chế Nhật Bản</h1>
+      <p class="text-[11px] sm:text-xs text-slate-300">Mô hình 3D Đất liền – Ven biển – Biển sâu</p>
+    </div>
+    <div class="panel rounded-full px-4 py-2 pointer-events-auto flex items-center gap-3 text-xs sm:text-sm font-semibold text-slate-100">
+      <span class="inline-flex items-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <span>Đang hoạt động</span>
+      </span>
+      <span class="h-4 w-px bg-slate-600"></span>
+      <span class="text-sky-300">Tự chủ nguồn cung: 38%</span>
+    </div>
+  </header>
+
+  <!-- Thẻ thông tin phân khu -->
+  <aside id="zone-card" class="hidden fixed right-3 bottom-20 z-30 w-[340px] max-w-[calc(100vw-24px)] panel rounded-2xl p-4 text-slate-100">
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <div>
+        <p id="zc-sub" class="text-[10px] uppercase tracking-wider font-bold text-sky-300"></p>
+        <h2 id="zc-title" class="text-sm sm:text-base font-bold text-white"></h2>
+      </div>
+      <button id="zc-close" type="button" class="px-2 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200">Đóng</button>
+    </div>
+    <p id="zc-desc" class="text-xs text-slate-300 leading-relaxed mb-3"></p>
+    <div class="rounded-xl bg-slate-900/80 border border-slate-700 px-3 py-2 text-xs">
+      <span class="text-slate-400">Chỉ số: </span>
+      <strong id="zc-kpi" class="text-emerald-300"></strong>
+    </div>
+  </aside>
+
+  <!-- Thanh điều hướng phân khu -->
+  <footer class="fixed bottom-3 left-3 right-3 z-20 flex justify-center pointer-events-none">
+    <div id="zone-bar" class="panel rounded-2xl p-1.5 pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+      <button id="btn-reset" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 whitespace-nowrap">
+        Toàn cảnh
+      </button>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const container = document.getElementById('canvas-container');
+      if (typeof THREE === 'undefined') {
+        container.innerHTML = '<div style="padding:24px;color:#fff">Không tải được thư viện Three.js.</div>';
+        return;
+      }
+
+      const ZONES = [
+        { id: 1, name: '1. Gom pin & đồ điện cũ', sub: 'Thu gom & phân loại', color: 0x0284c7, pos: [-11.6, 0.55, -5.2], desc: 'Nơi thu gom pin xe điện, điện thoại cũ, phân loại linh kiện và ghi mã nguồn gốc.', kpi: 'Thu gom 88% thiết bị cũ' },
+        { id: 2, name: '2. Lọc & tách kim loại', sub: 'Luyện kim sạch', color: 0x16a34a, pos: [-1.2, 0.55, -6.2], desc: 'Bể lọc và dây chuyền tách lấy Coban, Niken, đất hiếm từ pin cũ và quặng.', kpi: 'Thu hồi >95% kim loại' },
+        { id: 3, name: '3. Tàu khảo sát biển sâu', sub: 'Khai thác ngoài khơi', color: 0x0369a1, pos: [17.5, 0.25, 1.5], desc: 'Tàu biển có cần cẩu, ống hút bùn, phao cảm biến và 2 robot lặn thu thập quặng đáy biển.', kpi: 'Dự trữ biển sâu Nhật Bản' },
+        { id: 4, name: '4. Mỏ đào quặng & xúc cát', sub: 'Khai thác mỏ lộ thiên', color: 0xea580c, pos: [-11.4, 0.55, 5.4], desc: 'Khu mỏ có máy xúc, xe tải ben dừng xúc quặng/cát và cần cẩu trên 2 ngọn đồi khai thác.', kpi: 'Thất thoát quặng <4%' },
+        { id: 5, name: '5. Phòng thí nghiệm vật liệu mới', sub: 'Nghiên cứu & thay thế', color: 0x7c3aed, pos: [-3.2, 0.55, 5.6], desc: 'Nơi thử nghiệm nam châm & vật liệu ít phụ thuộc đất hiếm nhập khẩu, gắn vòng từ trường.', kpi: 'Giảm 40% đất hiếm' },
+        { id: 6, name: '6. Nhà điều hành & điện gió', sub: 'Trung tâm lưới điện', color: 0x0d9488, pos: [4.8, 0.55, 1.4], desc: 'Tháp điều khiển trung tâm giám sát toàn khu, kết hợp các trụ điện gió sạch.', kpi: '100% điện sạch' }
+      ];
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x5b7087);
+      scene.fog = new THREE.FogExp2(0x5b7087, 0.0062);
+
+      const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 400);
+      const DEFAULT_TARGET = new THREE.Vector3(-1.5, 0.6, 0.0);
+      const DEFAULT_POS = new THREE.Vector3(24, 19, 34);
+      camera.position.copy(DEFAULT_POS);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      container.appendChild(renderer.domElement);
+
+      // OrbitControls có fallback kéo chuột nếu CDN bị chặn
+      let controls;
+      if (typeof THREE.OrbitControls === 'function') {
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.07;
+        controls.maxPolarAngle = Math.PI / 2.05;
+        controls.minDistance = 8;
+        controls.maxDistance = 95;
+        controls.target.copy(DEFAULT_TARGET);
+      } else {
+        let dragging = false, lx = 0, ly = 0;
+        const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(DEFAULT_TARGET));
+        renderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
+        window.addEventListener('pointerup', () => { dragging = false; });
+        renderer.domElement.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          sph.theta -= (e.clientX - lx) * 0.008;
+          sph.phi = Math.max(0.25, Math.min(Math.PI / 2.05, sph.phi - (e.clientY - ly) * 0.008));
+          lx = e.clientX; ly = e.clientY;
+          camera.position.setFromSpherical(sph).add(DEFAULT_TARGET);
+          camera.lookAt(DEFAULT_TARGET);
+        });
+        controls = { target: DEFAULT_TARGET, update() { camera.lookAt(this.target); }, addEventListener() {} };
+      }
+
+      // Ánh sáng chạng vạng quen thuộc
+      scene.add(new THREE.AmbientLight(0xe2e8f0, 0.68));
+      scene.add(new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 0.78));
+      const sun = new THREE.DirectionalLight(0xfef3c7, 1.25);
+      sun.position.set(22, 30, 18);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      scene.add(sun);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.42);
+      rimLight.position.set(-24, 14, -18);
+      scene.add(rimLight);
+
+      const seaGlow = new THREE.PointLight(0x38bdf8, 1.45, 42);
+      seaGlow.position.set(17.5, 4.8, 2.2);
+      scene.add(seaGlow);
+
+      const world = new THREE.Group();
+      scene.add(world);
+
+      // Đất liền & mặt cắt địa tầng
+      const LAND_W = 35.0;
+      const LAND_D = 25.5;
+      const LAND_X = -6.2;
+      const LAND_Z = -0.5;
+
+      const landCanvas = document.createElement('canvas');
+      landCanvas.width = 512;
+      landCanvas.height = 512;
+      const lCtx = landCanvas.getContext('2d');
+      lCtx.fillStyle = '#365314';
+      lCtx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 1800; i++) {
+        lCtx.fillStyle = i % 2 === 0 ? 'rgba(101, 163, 13, 0.16)' : 'rgba(20, 83, 45, 0.22)';
+        lCtx.fillRect(Math.random() * 512, Math.random() * 512, 6, 6);
+      }
+      const landTex = new THREE.CanvasTexture(landCanvas);
+      landTex.anisotropy = 4;
+
+      const landTop = new THREE.Mesh(
+        new THREE.BoxGeometry(LAND_W, 0.55, LAND_D),
+        new THREE.MeshStandardMaterial({ map: landTex, roughness: 0.86 })
+      );
+      landTop.position.set(LAND_X, 0.28, LAND_Z);
+      landTop.receiveShadow = true;
+      landTop.castShadow = true;
+      world.add(landTop);
+
+      [0x78350f, 0x92400e, 0x1e293b].forEach((col, i) => {
+        const layer = new THREE.Mesh(
+          new THREE.BoxGeometry(LAND_W, 0.85, LAND_D),
+          new THREE.MeshStandardMaterial({ color: col, roughness: 0.92 })
+        );
+        layer.position.set(LAND_X, -0.42 - i * 0.85, LAND_Z);
+        world.add(layer);
+      });
+
+      // Bờ cát & bọt sóng
+      const shore = new THREE.Mesh(
+        new THREE.BoxGeometry(1.75, 0.28, LAND_D - 0.4),
+        new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.9 })
+      );
+      shore.position.set(LAND_X + LAND_W / 2 - 0.45, 0.56, LAND_Z);
+      shore.receiveShadow = true;
+      world.add(shore);
+
+      const foam = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.08, LAND_D - 0.4),
+        new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65 })
+      );
+      foam.position.set(LAND_X + LAND_W / 2 + 0.52, 0.45, LAND_Z);
+      world.add(foam);
+
+      // Mặt biển & đáy biển
+      const sea = new THREE.Mesh(
+        new THREE.BoxGeometry(28, 0.35, 24),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.24, roughness: 0.24, metalness: 0.22 })
+      );
+      sea.position.set(17.5, 0.25, 0.4);
+      sea.receiveShadow = true;
+      world.add(sea);
+
+      const seabed = new THREE.Mesh(
+        new THREE.BoxGeometry(28, 1.4, 24),
+        new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.95 })
+      );
+      seabed.position.set(17.5, -3.9, 0.4);
+      world.add(seabed);
+      // Cây xanh quanh rìa (tách hoàn toàn khỏi mặt đường)
+      [
+        [-17.2, -9.8], [-12.6, -11.2], [-3.2, -11.2], [4.2, -9.8],
+        [-17.2, 9.6], [-5.6, 11.2], [2.4, 9.8], [7.2, 4.4]
+      ].forEach(([tx, tz], i) => {
+        const tg = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.75, 8), new THREE.MeshStandardMaterial({ color: 0x5c3a21 }));
+        trunk.position.y = 0.37;
+        tg.add(trunk);
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.45, 10), new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0x166534 : 0x15803d }));
+        crown.position.y = 1.25;
+        crown.castShadow = true;
+        tg.add(crown);
+        tg.position.set(tx, 0.54, tz);
+        world.add(tg);
+      });
+
+      // Tuabin gió
+      const rotors = [];
+      function addTurbine(x, y, z, scale = 1) {
+        const tg = new THREE.Group();
+        tg.position.set(x, y, z);
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.1 * scale, 0.2 * scale, 4.2 * scale, 12), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+        tower.position.y = 2.1 * scale;
+        tower.castShadow = true;
+        tg.add(tower);
+        const hub = new THREE.Group();
+        hub.position.set(0, 4.2 * scale, 0.22 * scale);
+        for (let i = 0; i < 3; i++) {
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15 * scale, 1.75 * scale, 0.06 * scale), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+          blade.position.y = 0.85 * scale;
+          const p = new THREE.Group();
+          p.rotation.z = (i * Math.PI * 2) / 3;
+          p.add(blade);
+          hub.add(p);
+        }
+        tg.add(hub);
+        world.add(tg);
+        rotors.push(hub);
+      }
+      // Dời các trụ điện gió ra khỏi mặt đường & giao lộ
+      addTurbine(4.6, 0.55, -9.8, 1.05);
+      addTurbine(8.4, 0.55, -6.4, 1.05);
+      addTurbine(8.8, 0.55, -1.8, 0.92);
+      addTurbine(9.2, 0.35, 5.8, 0.95);
+
+      // Dựng 6 phân khu
+      const clickable = [];
+      const bar = document.getElementById('zone-bar');
+      const card = document.getElementById('zone-card');
+      const labelsLayer = document.getElementById('labels-layer');
+      const pins = [];
+      let goalPos = null;
+      let goalTarget = null;
+
+      const zoneAnim = {
+        zone3Ship: null,
+        zone3CranePivot: null,
+        zone3Cable: null,
+        zone3Winch: null,
+        zone3Buoys: [],
+        zone4Truck: null,
+        zone4SandLoad: null,
+        zone4Boom: null,
+        mineCranePivot: null,
+        mineCraneJib: null,
+        mineCraneCable: null,
+        mineExcavatorPivot: null,
+        mineExcavatorBoom: null,
+        zone5Coil: null
+      };
+
+      function openZone(z) {
+        document.getElementById('zc-sub').textContent = z.sub;
+        document.getElementById('zc-title').textContent = z.name;
+        document.getElementById('zc-desc').textContent = z.desc;
+        document.getElementById('zc-kpi').textContent = z.kpi;
+        card.classList.remove('hidden');
+        goalTarget = new THREE.Vector3(z.pos[0], 0.8, z.pos[2]);
+        goalPos = new THREE.Vector3(z.pos[0] + 10, 9.5, z.pos[2] + 12.5);
+      }
+
+      function buildZone(z, group) {
+        const metal = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.68, roughness: 0.28 });
+        const dark = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 });
+        const glass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.15, metalness: 0.7 });
+
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.25, 2.42, 0.18, 32), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }));
+        pad.position.y = 0.09;
+        pad.receiveShadow = true;
+        group.add(pad);
+
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(2.32, 0.06, 10, 40), new THREE.MeshBasicMaterial({ color: z.color }));
+        rim.rotation.x = Math.PI / 2;
+        rim.position.y = 0.19;
+        group.add(rim);
+
+        if (z.id === 1) {
+          const hall = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.15, 1.75), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 }));
+          hall.position.set(-0.25, 0.75, -0.15);
+          hall.castShadow = true;
+          group.add(hall);
+          const hallWin = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.26, 1.79), glass);
+          hallWin.position.set(-0.25, 0.92, -0.15);
+          group.add(hallWin);
+          const solar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 1.45), new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.75 }));
+          solar.position.set(-0.25, 1.42, -0.15);
+          solar.rotation.x = 0.16;
+          group.add(solar);
+          const conveyor = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 0.36), dark);
+          conveyor.position.set(0.35, 0.32, 1.15);
+          group.add(conveyor);
+          [0x38bdf8, 0x22c55e, 0xf59e0b].forEach((col, i) => {
+            const bin = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 0.45), new THREE.MeshStandardMaterial({ color: col }));
+            bin.position.set(1.35, 0.45, -0.55 + i * 0.55);
+            bin.castShadow = true;
+            group.add(bin);
+          });
+        } else if (z.id === 2) {
+          const baseB = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.1, 1.5), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+          baseB.position.set(-0.8, 0.72, -0.2);
+          baseB.castShadow = true;
+          group.add(baseB);
+          [-1.25, -0.45].forEach((sx, idx) => {
+            const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.21, 2.3 + idx * 0.4, 12), metal);
+            stack.position.set(sx, 1.45 + idx * 0.2, -0.78);
+            stack.castShadow = true;
+            group.add(stack);
+          });
+          [0.35, 1.05, 1.72].forEach((vx, idx) => {
+            const vat = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 1.25, 18), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+            vat.position.set(vx, 0.8, 0.35 - (idx % 2) * 0.45);
+            vat.castShadow = true;
+            group.add(vat);
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), metal);
+            cap.position.set(vx, 1.42, 0.35 - (idx % 2) * 0.45);
+            group.add(cap);
+          });
+          const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.1, 10), metal);
+          pipe.rotation.z = Math.PI / 2;
+          pipe.position.set(0.45, 1.25, 0.1);
+          group.add(pipe);
+        } else if (z.id === 3) {
+          const pier = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.32, 1.15), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 }));
+          pier.position.set(-2.55, 0.22, -0.65);
+          group.add(pier);
+
+          const ship = new THREE.Group();
+          const hull = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.78, 1.45), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          hull.position.y = 0.56;
+          hull.castShadow = true;
+          ship.add(hull);
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.54, 0.25, 1.49), new THREE.MeshStandardMaterial({ color: 0xea580c }));
+          stripe.position.y = 0.38;
+          ship.add(stripe);
+          const deck2 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.55, 1.15), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+          deck2.position.set(-0.95, 1.22, 0);
+          ship.add(deck2);
+          const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.65, 0.95), glass);
+          bridge.position.set(-0.7, 1.78, 0);
+          ship.add(bridge);
+          const gantry = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 1.25), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+          gantry.position.set(1.55, 1.48, 0);
+          gantry.rotation.z = -0.25;
+          ship.add(gantry);
+
+          const cranePivot = new THREE.Group();
+          cranePivot.position.set(0.65, 1.05, 0.35);
+          const cPed = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.45, 12), metal);
+          cPed.position.y = 0.22;
+          cranePivot.add(cPed);
+          const cBoom = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.16, 0.16), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+          cBoom.position.set(0.95, 0.72, 0);
+          cBoom.rotation.z = 0.38;
+          cranePivot.add(cBoom);
+          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 6), dark);
+          cable.position.set(1.82, 0.05, 0);
+          cranePivot.add(cable);
+          const grab = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.42), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
+          grab.position.set(1.82, -1.08, 0);
+          cranePivot.add(grab);
+          ship.add(cranePivot);
+          zoneAnim.zone3CranePivot = cranePivot;
+          zoneAnim.zone3Cable = cable;
+
+          const winch = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.85, 14), metal);
+          winch.rotation.x = Math.PI / 2;
+          winch.position.set(1.45, 1.15, -0.35);
+          ship.add(winch);
+          zoneAnim.zone3Winch = winch;
+
+          const suctionPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.6, 12), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+          suctionPipe.position.set(-1.75, -0.25, 0);
+          ship.add(suctionPipe);
+
+          ship.position.set(0.1, 0.08, -0.2);
+          group.add(ship);
+          zoneAnim.zone3Ship = ship;
+
+          const shelf = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.0, 6.2), new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.92 }));
+          shelf.position.set(0.4, -3.55, 1.6);
+          group.add(shelf);
+          for (let i = 0; i < 8; i++) {
+            const nodule = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), dark);
+            nodule.position.set(-2.2 + (i % 4) * 1.6, -2.95, 0.7 + Math.floor(i / 4) * 1.8);
+            group.add(nodule);
+          }
+
+          [[-2.2, 2.2], [2.4, -2.1], [2.2, 2.5]].forEach(([bx, bz], i) => {
+            const buoy = new THREE.Group();
+            const floatMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.32, 12), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+            floatMesh.position.y = 0.25;
+            buoy.add(floatMesh);
+            const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({ color: i === 0 ? 0x38bdf8 : 0xf97316 }));
+            beacon.position.y = 0.58;
+            buoy.add(beacon);
+            buoy.position.set(bx, 0.1, bz);
+            group.add(buoy);
+            zoneAnim.zone3Buoys.push({ buoy, baseY: 0.1, phase: i * 1.4 });
+          });
+        } else if (z.id === 4) {
+          const exc = new THREE.Group();
+          exc.position.set(-0.85, 0.18, -0.45);
+          [-0.52, 0.52].forEach(tz => {
+            const track = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.34, 0.34), dark);
+            track.position.set(0, 0.18, tz);
+            exc.add(track);
+          });
+          const body = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.72, 1.25), new THREE.MeshStandardMaterial({ color: 0xea580c }));
+          body.position.set(-0.1, 0.72, 0);
+          body.castShadow = true;
+          exc.add(body);
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.68), glass);
+          cab.position.set(0.38, 1.28, 0.25);
+          exc.add(cab);
+          const boom = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.22, 0.22), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
+          boom.position.set(1.15, 1.05, -0.15);
+          boom.rotation.z = -0.42;
+          exc.add(boom);
+          zoneAnim.zone4Boom = boom;
+          const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.45), metal);
+          bucket.position.set(1.82, 0.55, -0.15);
+          exc.add(bucket);
+          group.add(exc);
+
+          const truck = new THREE.Group();
+          truck.position.set(1.05, 0.18, 0.98);
+          const bed = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.56, 0.92), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+          bed.position.set(-0.28, 0.62, 0);
+          bed.castShadow = true;
+          truck.add(bed);
+          const sandLoad = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.34, 0.78), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+          sandLoad.position.set(-0.28, 0.88, 0);
+          sandLoad.scale.y = 0.08;
+          sandLoad.visible = false;
+          truck.add(sandLoad);
+          zoneAnim.zone4SandLoad = sandLoad;
+          const tCab = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.62, 0.86), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          tCab.position.set(0.6, 0.48, 0);
+          truck.add(tCab);
+          [[-0.55, -0.48], [-0.55, 0.48], [0.58, -0.48], [0.58, 0.48]].forEach(([wx, wz]) => {
+            const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 12), dark);
+            wh.rotation.x = Math.PI / 2;
+            wh.position.set(wx, 0.22, wz);
+            truck.add(wh);
+          });
+          group.add(truck);
+          zoneAnim.zone4Truck = truck;
+
+          const ore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.95 }));
+          ore.position.set(-1.55, 0.48, 1.05);
+          group.add(ore);
+
+          const peak1 = new THREE.Mesh(new THREE.ConeGeometry(1.55, 2.15, 7), new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.92 }));
+          peak1.position.set(-1.15, 1.18, -1.35);
+          peak1.castShadow = true;
+          group.add(peak1);
+          const peak2 = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.62, 6), new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.88 }));
+          peak2.position.set(1.25, 0.9, -1.45);
+          peak2.castShadow = true;
+          group.add(peak2);
+
+          // Đặt bệ và trụ cần cẩu cắm thẳng vào đỉnh đồi mỏ (y = 2.05) để không bị lệch/lơ lửng
+          const craneBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.42), dark);
+          craneBase.position.set(-1.15, 2.05, -1.35);
+          group.add(craneBase);
+
+          const cranePivot = new THREE.Group();
+          cranePivot.position.set(-1.15, 2.12, -1.35);
+          const mast = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.25, 0.18), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+          mast.position.y = 0.62;
+          cranePivot.add(mast);
+          const jibGroup = new THREE.Group();
+          jibGroup.position.set(0, 1.2, 0);
+          const jib = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.14), new THREE.MeshStandardMaterial({ color: 0xea580c }));
+          jib.position.set(0.55, 0, 0);
+          jibGroup.add(jib);
+          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), metal);
+          cable.position.set(1.25, -0.42, 0);
+          jibGroup.add(cable);
+          const hook = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.24), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
+          hook.position.set(1.25, -0.88, 0);
+          jibGroup.add(hook);
+          cranePivot.add(jibGroup);
+          group.add(cranePivot);
+          zoneAnim.mineCranePivot = cranePivot;
+          zoneAnim.mineCraneJib = jibGroup;
+          zoneAnim.mineCraneCable = cable;
+
+          const hillExcPivot = new THREE.Group();
+          hillExcPivot.position.set(1.25, 1.65, -1.45);
+          const hBody = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.42), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+          hBody.position.y = 0.18;
+          hillExcPivot.add(hBody);
+          const hBoom = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.12, 0.12), new THREE.MeshStandardMaterial({ color: 0xea580c }));
+          hBoom.position.set(0.42, 0.32, 0);
+          hBoom.rotation.z = -0.35;
+          hillExcPivot.add(hBoom);
+          group.add(hillExcPivot);
+          zoneAnim.mineExcavatorPivot = hillExcPivot;
+          zoneAnim.mineExcavatorBoom = hBoom;
+        } else if (z.id === 5) {
+          const lab = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 1.55), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          lab.position.set(-0.78, 0.76, -0.15);
+          lab.castShadow = true;
+          group.add(lab);
+          const labWin = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.32, 1.59), glass);
+          labWin.position.set(-0.78, 0.92, -0.15);
+          group.add(labWin);
+          [0.72, 0.98].forEach((rad, i) => {
+            const coil = new THREE.Mesh(
+              new THREE.TorusGeometry(rad, 0.085, 12, 36),
+              new THREE.MeshStandardMaterial({ color: i === 0 ? 0x7c3aed : 0x38bdf8, emissive: 0x5b21b6, emissiveIntensity: 0.35, metalness: 0.6 })
+            );
+            coil.position.set(1.05, 1.22, 0.25);
+            coil.rotation.y = Math.PI / 4;
+            group.add(coil);
+            if (i === 0) zoneAnim.zone5Coil = coil;
+          });
+          const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.35, 16), metal);
+          spire.position.set(1.05, 0.85, 0.25);
+          group.add(spire);
+        } else if (z.id === 6) {
+          const ctrl = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.08, 1.55, 24), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+          ctrl.position.set(-0.4, 0.95, 0);
+          ctrl.castShadow = true;
+          group.add(ctrl);
+          const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.28, 24), glass);
+          deck.position.set(-0.4, 1.78, 0);
+          group.add(deck);
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(0.95, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0d9488 }));
+          dome.position.set(-0.4, 1.92, 0);
+          group.add(dome);
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.3, 8), metal);
+          mast.position.set(-0.4, 3.25, 0);
+          group.add(mast);
+          const dish = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.14, 0.18), new THREE.MeshStandardMaterial({ color: 0xfbbf24 }));
+          dish.position.set(-0.4, 3.85, 0);
+          group.add(dish);
+        }
+      }
+
+      ZONES.forEach((z) => {
+        const group = new THREE.Group();
+        group.position.set(z.pos[0], z.pos[1], z.pos[2]);
+        buildZone(z, group);
+        group.traverse((m) => {
+          if (m.isMesh) {
+            m.userData = { zone: z };
+            clickable.push(m);
+          }
+        });
+        world.add(group);
+
+        const pin = document.createElement('button');
+        pin.type = 'button';
+        pin.className = 'zone-pin';
+        pin.style.borderColor = '#' + z.color.toString(16).padStart(6, '0');
+        pin.textContent = z.name;
+        pin.addEventListener('click', () => openZone(z));
+        labelsLayer.appendChild(pin);
+        pins.push({ pin, z });
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 whitespace-nowrap';
+        btn.textContent = z.name;
+        btn.addEventListener('click', () => openZone(z));
+        bar.appendChild(btn);
+      });
+
+      // 2 ROV biển sâu
+      const rovs = [13.8, 17.6].map((bx, idx) => {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.78, 0.95), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+        body.castShadow = true;
+        g.add(body);
+        const lamp = new THREE.Mesh(
+          new THREE.ConeGeometry(0.65, 1.5, 14, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+        );
+        lamp.position.set(0.95, -0.45, 0);
+        lamp.rotation.z = -Math.PI / 3;
+        g.add(lamp);
+        g.position.set(bx, -2.5, 3.6 + idx * 1.6);
+        world.add(g);
+        return { g, bx, by: -2.5, idx };
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        card.classList.add('hidden');
+        goalTarget = DEFAULT_TARGET.clone();
+        goalPos = DEFAULT_POS.clone();
+      });
+      document.getElementById('zc-close').addEventListener('click', () => card.classList.add('hidden'));
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      renderer.domElement.addEventListener('pointerup', (e) => {
+        pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+        pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(clickable, false);
+        if (hits.length && hits[0].object.userData.zone) {
+          openZone(hits[0].object.userData.zone);
+        }
+      });
+
+      const clock = new THREE.Clock();
+      const projVec = new THREE.Vector3();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = clock.getDelta();
+        const t = clock.getElapsedTime();
+
+        if (goalPos && goalTarget) {
+          camera.position.lerp(goalPos, 0.08);
+          controls.target.lerp(goalTarget, 0.08);
+          if (camera.position.distanceTo(goalPos) < 0.1) {
+            goalPos = null;
+            goalTarget = null;
+          }
+        }
+        if (controls.update) controls.update();
+
+        rotors.forEach((r) => { r.rotation.z -= dt * 2.0; });
+
+        if (zoneAnim.zone4Truck) {
+          const cycleTime = 10.5;
+          const phase = t % cycleTime;
+          const loadStart = 2.8, loadEnd = 6.2, loadSpotX = -0.35;
+          if (phase < loadStart) {
+            const p = phase / loadStart;
+            zoneAnim.zone4Truck.position.x = -2.25 + p * (loadSpotX + 2.25);
+            zoneAnim.zone4Truck.position.z = 1.25 + Math.sin(p * Math.PI) * 0.45;
+            zoneAnim.zone4Truck.rotation.y = 0;
+            if (zoneAnim.zone4SandLoad) { zoneAnim.zone4SandLoad.visible = false; zoneAnim.zone4SandLoad.scale.y = 0.08; }
+          } else if (phase < loadEnd) {
+            const lp = (phase - loadStart) / (loadEnd - loadStart);
+            zoneAnim.zone4Truck.position.set(loadSpotX, 0.18, 1.05);
+            zoneAnim.zone4Truck.rotation.y = 0;
+            if (zoneAnim.zone4SandLoad) {
+              zoneAnim.zone4SandLoad.visible = true;
+              const fill = Math.min(1, lp * 1.15);
+              zoneAnim.zone4SandLoad.scale.y = 0.12 + fill * 0.95;
+              zoneAnim.zone4SandLoad.position.y = 0.86 + fill * 0.14;
+            }
+          } else {
+            const dp = (phase - loadEnd) / (cycleTime - loadEnd);
+            zoneAnim.zone4Truck.position.x = loadSpotX + dp * (2.35 - loadSpotX);
+            zoneAnim.zone4Truck.position.z = 1.05 + Math.sin(dp * Math.PI) * 0.55;
+            zoneAnim.zone4Truck.rotation.y = 0;
+            if (zoneAnim.zone4SandLoad) { zoneAnim.zone4SandLoad.visible = true; zoneAnim.zone4SandLoad.scale.y = 1.07; }
+          }
+        }
+        if (zoneAnim.zone4Boom) zoneAnim.zone4Boom.rotation.z = -0.42 + Math.sin(t * 2.0) * 0.16;
+        if (zoneAnim.mineCranePivot) zoneAnim.mineCranePivot.rotation.y = Math.sin(t * 0.65) * 0.55;
+        if (zoneAnim.mineCraneJib) zoneAnim.mineCraneJib.rotation.z = Math.sin(t * 1.1) * 0.08;
+        if (zoneAnim.mineCraneCable) {
+          const sLen = 0.88 + (Math.sin(t * 1.1) * 0.5 + 0.5) * 0.28;
+          zoneAnim.mineCraneCable.scale.y = sLen;
+          zoneAnim.mineCraneCable.position.y = -0.42 * sLen;
+        }
+        if (zoneAnim.mineExcavatorPivot) zoneAnim.mineExcavatorPivot.rotation.y += dt * 0.42;
+        if (zoneAnim.mineExcavatorBoom) zoneAnim.mineExcavatorBoom.rotation.z = -0.35 + Math.sin(t * 2.2) * 0.25;
+
+        if (zoneAnim.zone3Ship) {
+          zoneAnim.zone3Ship.position.x = 0.1 + Math.sin(t * 0.55) * 1.3;
+          zoneAnim.zone3Ship.position.z = 1.2 + Math.cos(t * 0.45) * 4.4;
+          zoneAnim.zone3Ship.position.y = 0.08 + Math.sin(t * 1.6) * 0.06;
+          zoneAnim.zone3Ship.rotation.y = Math.cos(t * 0.45) * 0.25;
+        }
+        if (zoneAnim.zone3CranePivot) zoneAnim.zone3CranePivot.rotation.y = Math.sin(t * 0.85) * 0.45;
+        if (zoneAnim.zone3Cable) {
+          const cScale = 0.7 + (Math.sin(t * 1.5) * 0.5 + 0.5) * 0.65;
+          zoneAnim.zone3Cable.scale.y = cScale;
+          zoneAnim.zone3Cable.position.y = -0.15 * cScale;
+        }
+        if (zoneAnim.zone3Winch) zoneAnim.zone3Winch.rotation.z += dt * 2.4;
+        zoneAnim.zone3Buoys.forEach((b) => { b.buoy.position.y = b.baseY + Math.sin(t * 2.1 + b.phase) * 0.08; });
+
+        if (zoneAnim.zone5Coil) zoneAnim.zone5Coil.rotation.z += dt * 1.4;
+
+        rovs.forEach((r) => {
+          r.g.position.y = r.by + Math.sin(t * 2.0 + r.idx) * 0.22;
+          r.g.position.x = r.bx + Math.cos(t * 0.7 + r.idx) * 1.4;
+        });
+        sea.position.y = 0.25 + Math.sin(t * 1.2) * 0.04;
+
+        renderer.render(scene, camera);
+
+        const w = window.innerWidth, h = window.innerHeight;
+        pins.forEach(({ pin, z }) => {
+          projVec.set(z.pos[0], z.id === 3 ? 3.5 : 3.3, z.pos[2]);
+          projVec.project(camera);
+          pin.style.opacity = projVec.z > 1 ? '0' : '1';
+          pin.style.left = `${(projVec.x * 0.5 + 0.5) * w}px`;
+          pin.style.top = `${(-projVec.y * 0.5 + 0.5) * h}px`;
+        });
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      if (document.readyState === 'complete') {
+        animate();
+      } else {
+        window.addEventListener('load', animate, { once: true });
+      }
+    })();
+  </script>
+</body>
+</html>
